@@ -1,0 +1,1178 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ClipCutter</title>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap');
+
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --white: #ffffff;
+      --black: #000000;
+      --gray:  #999;
+      --light: #f2f2f2;
+      --sans: 'Inter', sans-serif;
+      --mono: 'IBM Plex Mono', monospace;
+      --rect-w: 480px;
+      --rect-h: 52px;
+      /* clip palette */
+      --c0: #e63946; /* red */
+      --c1: #f4841f; /* orange */
+      --c2: #f7c948; /* yellow */
+      --c3: #2dc653; /* green */
+      --c4: #3a86ff; /* blue */
+      --c5: #9b5de5; /* purple */
+    }
+
+    html, body {
+      height: 100%;
+      background: var(--white);
+      color: var(--black);
+      font-family: var(--sans);
+      font-size: 14px;
+      line-height: 1.5;
+      transition: background 0.6s ease;
+    }
+
+    body.processing-bg { background: var(--white); }
+
+    /* ── Full-page centering ── */
+    .stage {
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 60px 24px;
+      position: relative;
+    }
+
+    /* ── Wordmark ── */
+    .wordmark {
+      position: fixed;
+      top: 28px;
+      left: 32px;
+      font-family: var(--mono);
+      font-size: 13px;
+      font-weight: 500;
+      letter-spacing: .12em;
+      text-transform: uppercase;
+      color: var(--black);
+      z-index: 100;
+    }
+
+    .top-right {
+      position: fixed;
+      top: 24px;
+      right: 32px;
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      z-index: 100;
+    }
+    .top-right span {
+      font-size: 12px;
+      color: var(--gray);
+      font-family: var(--mono);
+    }
+    .ghost-btn {
+      font-family: var(--mono);
+      font-size: 11px;
+      letter-spacing: .08em;
+      text-transform: uppercase;
+      background: none;
+      border: 1px solid #ddd;
+      color: var(--gray);
+      padding: 5px 12px;
+      cursor: pointer;
+      transition: border-color .15s, color .15s;
+    }
+    .ghost-btn:hover { border-color: var(--black); color: var(--black); }
+
+    /* ══════════════════════════════════════════
+       THE RECTANGLE — every state lives here
+    ══════════════════════════════════════════ */
+    .rect-stack {
+      width: var(--rect-w);
+      max-width: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: stretch;
+      gap: 0;
+    }
+
+    /* Each "screen" is the same rect */
+    .rect {
+      width: 100%;
+      height: var(--rect-h);
+      background: var(--black);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+      overflow: hidden;
+      cursor: pointer;
+    }
+
+    /* ── Auth rect ── */
+    .rect.auth-rect {
+      flex-direction: column;
+      height: auto;
+      padding: 0;
+      gap: 0;
+    }
+
+    .auth-field {
+      width: 100%;
+      height: var(--rect-h);
+      background: var(--black);
+      border: none;
+      border-bottom: 1px solid #222;
+      color: var(--white);
+      font-family: var(--mono);
+      font-size: 13px;
+      padding: 0 20px;
+      outline: none;
+      letter-spacing: .04em;
+    }
+    .auth-field::placeholder { color: #444; }
+    .auth-field:focus { background: #0a0a0a; }
+
+    .auth-submit {
+      width: 100%;
+      height: var(--rect-h);
+      background: var(--black);
+      border: none;
+      color: var(--white);
+      font-family: var(--mono);
+      font-size: 12px;
+      letter-spacing: .12em;
+      text-transform: uppercase;
+      cursor: pointer;
+      transition: background .15s;
+    }
+    .auth-submit:hover { background: #111; }
+
+    .auth-error {
+      width: 100%;
+      text-align: center;
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--c0);
+      padding: 8px 0 0;
+      min-height: 20px;
+      letter-spacing: .04em;
+    }
+
+    .auth-toggle-row {
+      width: 100%;
+      text-align: center;
+      padding: 14px 0 0;
+      font-size: 12px;
+      color: var(--gray);
+      font-family: var(--mono);
+    }
+    .auth-toggle-row a { color: var(--black); cursor: pointer; }
+
+    /* ── Upload rect ── */
+    .rect.upload-rect {
+      border: 1.5px solid var(--black);
+      background: var(--white);
+      color: var(--black);
+      transition: background .2s;
+    }
+    .rect.upload-rect:hover, .rect.upload-rect.drag-over {
+      background: var(--light);
+    }
+    .rect.upload-rect input[type=file] {
+      position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; height: 100%;
+    }
+    .upload-label {
+      font-family: var(--mono);
+      font-size: 12px;
+      letter-spacing: .1em;
+      text-transform: uppercase;
+      color: var(--black);
+      pointer-events: none;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .upload-label .filename {
+      color: var(--gray);
+      max-width: 240px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    /* ── Format row ── */
+    .format-row {
+      display: flex;
+      width: 100%;
+      border-left: 1.5px solid var(--black);
+      border-right: 1.5px solid var(--black);
+      border-bottom: 1.5px solid var(--black);
+    }
+    .fmt-opt {
+      flex: 1;
+      height: 36px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: var(--mono);
+      font-size: 11px;
+      letter-spacing: .08em;
+      text-transform: uppercase;
+      cursor: pointer;
+      color: var(--gray);
+      border-right: 1px solid #ddd;
+      transition: background .1s, color .1s;
+      user-select: none;
+    }
+    .fmt-opt:last-child { border-right: none; }
+    .fmt-opt.active { background: var(--black); color: var(--white); }
+    .fmt-opt input { display: none; }
+
+    /* ── Process button rect ── */
+    .rect.process-rect {
+      background: var(--black);
+      color: var(--white);
+      font-family: var(--mono);
+      font-size: 12px;
+      letter-spacing: .12em;
+      text-transform: uppercase;
+      border: none;
+      cursor: pointer;
+      transition: opacity .15s;
+      margin-top: 1px;
+    }
+    .rect.process-rect:disabled { opacity: .3; cursor: not-allowed; }
+    .rect.process-rect:not(:disabled):hover { opacity: .85; }
+
+    /* ── Loading bar rect ── */
+    .rect.bar-rect {
+      background: #eee;
+      cursor: default;
+      overflow: visible;
+    }
+
+    /* The actual bar — fills RIGHT TO LEFT on upload */
+    .bar-fill {
+      position: absolute;
+      top: 0; right: 0; bottom: 0;
+      width: 0%;
+      background: var(--black);
+      transition: width 0.3s ease;
+    }
+    /* Upload phase: grows right-to-left */
+    .bar-fill.uploading {
+      right: auto;
+      left: 0;
+      animation: uploadFill 2s ease forwards;
+    }
+    @keyframes uploadFill {
+      0%   { width: 0%; }
+      80%  { width: 95%; }
+      100% { width: 98%; }
+    }
+    /* Processing phase: full black, then splits */
+    .bar-fill.processing {
+      width: 100%;
+      background: var(--black);
+      transition: none;
+    }
+
+    .bar-label {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: var(--mono);
+      font-size: 11px;
+      letter-spacing: .1em;
+      text-transform: uppercase;
+      mix-blend-mode: difference;
+      color: var(--white);
+      pointer-events: none;
+      z-index: 2;
+    }
+
+    /* ── Clip timeline segments ── */
+    .clips-bar {
+      display: flex;
+      width: 100%;
+      height: var(--rect-h);
+      position: absolute;
+      top: 0; left: 0;
+      opacity: 0;
+      transition: opacity 0.5s ease 0.2s;
+    }
+    .clips-bar.visible { opacity: 1; }
+
+    .clip-seg {
+      height: 100%;
+      position: relative;
+      transition: flex 0.6s cubic-bezier(.4,0,.2,1);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      cursor: default;
+    }
+    .clip-seg + .clip-seg { border-left: 2px solid var(--white); }
+
+    .clip-pct {
+      font-family: var(--mono);
+      font-size: 10px;
+      color: rgba(255,255,255,0.85);
+      font-weight: 500;
+      letter-spacing: .04em;
+      pointer-events: none;
+      white-space: nowrap;
+    }
+
+    /* ── Timeline with thumbnails ── */
+    .timeline-wrap {
+      width: 100%;
+      position: relative;
+      margin: 0;
+      opacity: 0;
+      transition: opacity 0.5s ease 0.8s;
+    }
+    .timeline-wrap.visible { opacity: 1; }
+
+    /* Thumbnails above and below */
+    .thumbs-above, .thumbs-below {
+      display: flex;
+      width: 100%;
+      position: relative;
+      height: 90px;
+    }
+    .thumb-item {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      position: absolute;
+      transform: translateX(-50%);
+      pointer-events: none;
+    }
+    /* above: image on top, line going down */
+    .thumbs-above .thumb-item {
+      bottom: 0;
+      flex-direction: column-reverse;
+    }
+    /* below: line going down, image below */
+    .thumbs-below .thumb-item {
+      top: 0;
+    }
+
+    .thumb-img {
+      width: 72px;
+      height: 42px;
+      object-fit: cover;
+      display: block;
+      border: 1.5px solid var(--white);
+    }
+    .thumb-img.placeholder {
+      background: #222;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .thumb-line {
+      width: 1.5px;
+      height: 18px;
+      background: rgba(255,255,255,0.4);
+      flex-shrink: 0;
+    }
+    .thumb-label {
+      font-family: var(--mono);
+      font-size: 9px;
+      color: rgba(255,255,255,0.5);
+      text-align: center;
+      margin-top: 3px;
+      white-space: nowrap;
+    }
+
+    /* ── Palette dot (fixed bottom center) ── */
+    .palette-dot {
+      position: fixed;
+      bottom: 24px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: var(--black);
+      cursor: pointer;
+      z-index: 200;
+      transition: background 0.3s ease, transform 0.2s ease;
+      border: none;
+      outline: none;
+      padding: 0;
+    }
+    .palette-dot:hover { transform: translateX(-50%) scale(1.5); }
+    .palette-dot.randomized { background: var(--palette-dot-color, #9b5de5); }
+
+    /* Hex input that replaces the rectangle on 2nd click */
+    .palette-hex-wrap {
+      position: fixed;
+      bottom: 14px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 200;
+      display: none;
+      align-items: center;
+      gap: 0;
+    }
+    .palette-hex-wrap.visible { display: flex; }
+    .palette-hex-field {
+      font-family: var(--mono);
+      font-size: 12px;
+      letter-spacing: .1em;
+      text-transform: uppercase;
+      border: 1.5px solid var(--black);
+      border-right: none;
+      padding: 6px 12px;
+      width: 110px;
+      outline: none;
+      background: var(--white);
+      color: var(--black);
+      height: 32px;
+    }
+    .palette-hex-go {
+      font-family: var(--mono);
+      font-size: 10px;
+      letter-spacing: .1em;
+      text-transform: uppercase;
+      background: var(--black);
+      color: var(--white);
+      border: none;
+      padding: 0 12px;
+      height: 32px;
+      cursor: pointer;
+      transition: opacity .15s;
+    }
+    .palette-hex-go:hover { opacity: .8; }
+    .palette-hex-cancel {
+      font-family: var(--mono);
+      font-size: 10px;
+      background: none;
+      border: 1.5px solid #ddd;
+      border-left: none;
+      color: var(--gray);
+      padding: 0 10px;
+      height: 32px;
+      cursor: pointer;
+    }
+    .palette-hex-cancel:hover { color: var(--black); border-color: var(--black); }
+
+    /* ── Download rect ── */
+    .rect.dl-rect {
+      background: var(--black);
+      color: var(--white);
+      font-family: var(--mono);
+      font-size: 12px;
+      letter-spacing: .12em;
+      text-transform: uppercase;
+      text-decoration: none;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      margin-top: 1px;
+      opacity: 0;
+      transition: opacity 0.4s ease 0.9s, background .15s;
+    }
+    .rect.dl-rect.visible { opacity: 1; }
+    .rect.dl-rect:hover { background: #111; }
+
+    .share-row-new {
+      width: 100%;
+      display: flex;
+      gap: 0;
+      margin-top: 1px;
+      opacity: 0;
+      transition: opacity 0.4s ease 1.0s;
+    }
+    .share-row-new.visible { opacity: 1; }
+
+    .share-input {
+      flex: 1;
+      height: 36px;
+      background: var(--light);
+      border: 1px solid #ddd;
+      border-right: none;
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--gray);
+      padding: 0 12px;
+      outline: none;
+      letter-spacing: .03em;
+    }
+    .copy-btn-new {
+      height: 36px;
+      background: var(--black);
+      color: var(--white);
+      border: none;
+      font-family: var(--mono);
+      font-size: 10px;
+      letter-spacing: .1em;
+      text-transform: uppercase;
+      padding: 0 16px;
+      cursor: pointer;
+      transition: opacity .15s;
+      white-space: nowrap;
+    }
+    .copy-btn-new:hover { opacity: .8; }
+
+    /* ── Error rect ── */
+    .error-rect {
+      width: 100%;
+      height: var(--rect-h);
+      background: #fff0f0;
+      border: 1.5px solid var(--c0);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--c0);
+      letter-spacing: .04em;
+      margin-top: 1px;
+    }
+
+    /* ── Tagline beneath ── */
+    .tagline {
+      margin-top: 36px;
+      text-align: center;
+      font-size: 12px;
+      color: var(--gray);
+      font-family: var(--mono);
+      letter-spacing: .06em;
+    }
+
+    /* ── Recent jobs (minimal) ── */
+    .jobs-wrap {
+      width: var(--rect-w);
+      max-width: 100%;
+      margin-top: 48px;
+    }
+    .jobs-heading {
+      font-family: var(--mono);
+      font-size: 10px;
+      letter-spacing: .12em;
+      text-transform: uppercase;
+      color: #bbb;
+      margin-bottom: 10px;
+    }
+    .job-row {
+      display: flex;
+      align-items: center;
+      height: 40px;
+      border-bottom: 1px solid #eee;
+      gap: 12px;
+    }
+    .job-row:first-of-type { border-top: 1px solid #eee; }
+    .job-name { font-size: 12px; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--black); font-family: var(--mono); }
+    .job-clips { font-size: 11px; color: var(--gray); font-family: var(--mono); }
+    .job-dl-link { font-size: 11px; color: var(--black); font-family: var(--mono); text-decoration: none; }
+    .job-dl-link:hover { text-decoration: underline; }
+    .badge-err { font-size: 10px; color: var(--c0); font-family: var(--mono); }
+
+    @media (max-width: 520px) {
+      :root { --rect-w: 100%; }
+      .wordmark { left: 16px; top: 20px; font-size: 12px; }
+      .top-right { right: 16px; top: 18px; }
+      .stage { padding: 80px 16px 48px; }
+      .thumb-img { width: 52px; height: 30px; }
+    }
+  </style>
+</head>
+<body>
+<div class="wordmark">ClipCutter</div>
+<div class="top-right" id="top-right"></div>
+
+<div class="stage">
+
+  <!-- ══ AUTH PANEL ══ -->
+  <div class="rect-stack" id="auth-panel">
+    <div class="rect auth-rect">
+      <input class="auth-field" type="email"    id="email-input"    placeholder="email address" autocomplete="email" />
+      <input class="auth-field" type="password" id="password-input" placeholder="password"      autocomplete="current-password" style="border-bottom:none" />
+      <button class="auth-submit" id="auth-btn" onclick="submitAuth()">Sign in</button>
+    </div>
+    <div class="auth-error" id="auth-error"></div>
+    <div class="auth-toggle-row" id="auth-toggle">
+      No account? <a onclick="toggleMode()">Create one</a>
+    </div>
+  </div>
+
+  <!-- ══ UPLOAD + PROCESS PANEL ══ -->
+  <div class="rect-stack" id="upload-panel" style="display:none">
+
+    <!-- 1. Drop zone -->
+    <div class="rect upload-rect" id="drop-zone">
+      <input type="file" id="file-input" accept="video/*" onchange="handleFile(this.files[0])" />
+      <div class="upload-label">
+        <span id="upload-cta">Drop video or click to browse</span>
+        <span class="filename" id="upload-filename"></span>
+      </div>
+    </div>
+
+    <!-- 2. Format selector -->
+    <div class="format-row" id="format-row">
+      <label class="fmt-opt active" onclick="setFmt('mp4',this)">
+        <input type="radio" name="fmt" value="mp4" checked /> MP4
+      </label>
+      <label class="fmt-opt" onclick="setFmt('mov',this)">
+        <input type="radio" name="fmt" value="mov" /> MOV
+      </label>
+      <label class="fmt-opt" onclick="setFmt('original',this)">
+        <input type="radio" name="fmt" value="original" /> Original
+      </label>
+    </div>
+
+    <!-- 3. Process button -->
+    <button class="rect process-rect" id="process-btn" onclick="upload()" disabled>
+      Process
+    </button>
+
+  </div>
+
+  <!-- ══ PROGRESS + RESULT PANEL ══ -->
+  <div class="rect-stack" id="progress-panel" style="display:none">
+
+    <!-- Loading / timeline bar -->
+    <div class="rect bar-rect" id="bar-rect">
+      <div class="bar-fill" id="bar-fill"></div>
+      <div class="bar-label" id="bar-label">Uploading</div>
+
+      <!-- Clip segments (revealed after processing) -->
+      <div class="clips-bar" id="clips-bar"></div>
+    </div>
+
+    <!-- Thumbnails above/below timeline -->
+    <div class="timeline-wrap" id="timeline-wrap">
+      <div class="thumbs-above" id="thumbs-above"></div>
+      <div class="thumbs-below" id="thumbs-below"></div>
+    </div>
+
+    <!-- Error display -->
+    <div class="error-rect" id="error-rect" style="display:none"></div>
+
+    <!-- Download button -->
+    <a class="rect dl-rect" id="dl-rect" href="#" download>
+      <span id="dl-label">Download clips</span>
+    </a>
+
+    <!-- Share row -->
+    <div class="share-row-new" id="share-row">
+      <input class="share-input" type="text" readonly id="share-url-input" onclick="this.select()" />
+      <button class="copy-btn-new" onclick="copyLink()">Copy link</button>
+    </div>
+
+  </div>
+
+  <div class="tagline" id="tagline">Every shot. Frame-accurate. No transitions.</div>
+
+</div><!-- /stage -->
+
+<!-- Palette dot — fixed bottom center -->
+<button class="palette-dot" id="palette-dot" onclick="paletteDotClick()" title="Click: random palette · Click again: enter hex"></button>
+
+<!-- Hex input overlay -->
+<div class="palette-hex-wrap" id="palette-hex-wrap">
+  <input class="palette-hex-field" id="palette-hex-field" type="text" placeholder="#E63946" maxlength="7" />
+  <button class="palette-hex-go" onclick="applyHexInput()">Apply</button>
+  <button class="palette-hex-cancel" onclick="closePaletteHex()">✕</button>
+</div>
+
+<div style="display:none"><!-- close-stage placeholder -->
+
+  <!-- ══ RECENT JOBS ══ -->
+  <div class="jobs-wrap" id="jobs-wrap" style="display:none">
+    <div class="jobs-heading">Recent</div>
+    <div id="jobs-list"></div>
+  </div>
+
+</div>
+
+<script>
+// ══════════════════════════════════════════
+// STATE
+// ══════════════════════════════════════════
+let token     = localStorage.getItem('cc_token');
+let userEmail = localStorage.getItem('cc_email');
+let authMode  = 'login';
+let selectedFile = null;
+let currentJobId = null;
+let pollTimer    = null;
+let selectedFmt  = 'mp4';
+
+// Palette: 6 colors, cycling
+let palette = ['#e63946','#f4841f','#f7c948','#2dc653','#3a86ff','#9b5de5'];
+
+// ── Init ──
+window.addEventListener('DOMContentLoaded', () => {
+  if (token) showApp();
+  setupDrop();
+  document.getElementById('password-input').addEventListener('keydown', e => {
+    if (e.key === 'Enter') submitAuth();
+  });
+});
+
+// ══════════════════════════════════════════
+// AUTH
+// ══════════════════════════════════════════
+function showApp() {
+  document.getElementById('auth-panel').style.display   = 'none';
+  document.getElementById('upload-panel').style.display = 'block';
+  if (token) {
+    document.getElementById('jobs-wrap').style.display = 'block';
+    loadJobs();
+  }
+  const tr = document.getElementById('top-right');
+  tr.innerHTML = `
+    <span>${userEmail || ''}</span>
+    <button class="ghost-btn" onclick="logout()">Sign out</button>
+  `;
+}
+
+function logout() {
+  localStorage.removeItem('cc_token');
+  localStorage.removeItem('cc_email');
+  token = null; userEmail = null;
+  location.reload();
+}
+
+function toggleMode() {
+  authMode = authMode === 'login' ? 'register' : 'login';
+  const btn = document.getElementById('auth-btn');
+  const tog = document.getElementById('auth-toggle');
+  if (authMode === 'register') {
+    btn.textContent = 'Create account';
+    tog.innerHTML = 'Already have one? <a onclick="toggleMode()">Sign in</a>';
+  } else {
+    btn.textContent = 'Sign in';
+    tog.innerHTML = 'No account? <a onclick="toggleMode()">Create one</a>';
+  }
+  document.getElementById('auth-error').textContent = '';
+}
+
+async function submitAuth() {
+  const email    = document.getElementById('email-input').value.trim();
+  const password = document.getElementById('password-input').value;
+  const errEl    = document.getElementById('auth-error');
+  errEl.textContent = '';
+  if (!email || !password) { errEl.textContent = 'Email and password required.'; return; }
+
+  const btn = document.getElementById('auth-btn');
+  btn.disabled = true; btn.textContent = '…';
+
+  try {
+    const res  = await fetch(authMode === 'login' ? '/api/login' : '/api/register', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password })
+    });
+    const data = await res.json();
+    if (!res.ok) { errEl.textContent = data.error || 'Something went wrong.'; return; }
+    token = data.token; userEmail = data.email;
+    localStorage.setItem('cc_token', token);
+    localStorage.setItem('cc_email', userEmail);
+    showApp();
+  } catch { errEl.textContent = 'Network error. Try again.'; }
+  finally {
+    btn.disabled = false;
+    btn.textContent = authMode === 'login' ? 'Sign in' : 'Create account';
+  }
+}
+
+// ══════════════════════════════════════════
+// UPLOAD
+// ══════════════════════════════════════════
+function setupDrop() {
+  const zone = document.getElementById('drop-zone');
+  if (!zone) return;
+  zone.addEventListener('dragover', e => { e.preventDefault(); zone.classList.add('drag-over'); });
+  zone.addEventListener('dragleave', () => zone.classList.remove('drag-over'));
+  zone.addEventListener('drop', e => {
+    e.preventDefault(); zone.classList.remove('drag-over');
+    const f = e.dataTransfer.files[0];
+    if (f) handleFile(f);
+  });
+}
+
+function handleFile(f) {
+  if (!f) return;
+  selectedFile = f;
+  document.getElementById('upload-cta').textContent = '';
+  document.getElementById('upload-filename').textContent = f.name + ' · ' + (f.size/1024/1024).toFixed(1) + ' MB';
+  document.getElementById('process-btn').disabled = false;
+}
+
+function setFmt(val, el) {
+  selectedFmt = val;
+  document.querySelectorAll('.fmt-opt').forEach(o => o.classList.remove('active'));
+  el.classList.add('active');
+}
+
+async function upload() {
+  if (!selectedFile || !token) return;
+
+  // Switch to progress panel
+  document.getElementById('upload-panel').style.display   = 'none';
+  document.getElementById('progress-panel').style.display = 'block';
+
+  // Reset states
+  const barFill = document.getElementById('bar-fill');
+  const barLabel = document.getElementById('bar-label');
+  const dlRect = document.getElementById('dl-rect');
+  const shareRow = document.getElementById('share-row');
+  const timelineWrap = document.getElementById('timeline-wrap');
+  const errorRect = document.getElementById('error-rect');
+  const clipsBar = document.getElementById('clips-bar');
+
+  errorRect.style.display = 'none';
+  dlRect.classList.remove('visible');
+  shareRow.classList.remove('visible');
+  timelineWrap.classList.remove('visible');
+  clipsBar.classList.remove('visible');
+  clipsBar.innerHTML = '';
+  document.getElementById('thumbs-above').innerHTML = '';
+  document.getElementById('thumbs-below').innerHTML = '';
+
+  // Phase 1: uploading — bar fills left-to-right
+  barFill.className = 'bar-fill uploading';
+  barLabel.textContent = 'Uploading';
+
+  const formData = new FormData();
+  formData.append('video', selectedFile);
+  formData.append('format', selectedFmt);
+
+  let jobId;
+  try {
+    const res  = await fetch('/api/upload', {
+      method: 'POST',
+      headers: { 'Authorization': 'Bearer ' + token },
+      body: formData
+    });
+    const data = await res.json();
+    if (!res.ok) { showError(data.error || 'Upload failed.'); return; }
+    jobId = data.job_id;
+    currentJobId = jobId;
+  } catch {
+    showError('Network error during upload.');
+    return;
+  }
+
+  // Phase 2: processing — full black bar
+  barFill.className = 'bar-fill processing';
+  barLabel.textContent = 'Processing';
+  pollStatus();
+}
+
+function pollStatus() {
+  clearInterval(pollTimer);
+  pollTimer = setInterval(async () => {
+    try {
+      const res  = await fetch('/api/status/' + currentJobId, {
+        headers: { 'Authorization': 'Bearer ' + token }
+      });
+      const data = await res.json();
+      if (data.status === 'done') {
+        clearInterval(pollTimer);
+        showDone(data);
+        loadJobs();
+      } else if (data.status === 'error') {
+        clearInterval(pollTimer);
+        showError(data.error);
+      }
+    } catch {}
+  }, 1500);
+}
+
+// ══════════════════════════════════════════
+// DONE STATE — clip timeline reveal
+// ══════════════════════════════════════════
+function showDone(data) {
+  const clips       = data.clips || makeFakeClips(data.clip_count);
+  const clipsBar    = document.getElementById('clips-bar');
+  const barFill     = document.getElementById('bar-fill');
+  const barLabel    = document.getElementById('bar-label');
+  const timelineWrap = document.getElementById('timeline-wrap');
+  const dlRect      = document.getElementById('dl-rect');
+  const shareRow    = document.getElementById('share-row');
+
+  barFill.style.display = 'none';
+  barLabel.style.display = 'none';
+
+  // Build clip segments
+  buildClipSegments(clips, clipsBar);
+  setTimeout(() => clipsBar.classList.add('visible'), 50);
+  setTimeout(() => timelineWrap.classList.add('visible'), 300);
+
+  buildThumbnails(clips);
+
+  // Download link
+  const downloadUrl = `/download/${data.download_token}`;
+  const shareUrl    = window.location.origin + downloadUrl;
+  dlRect.href = downloadUrl;
+  dlRect.setAttribute('download', '');
+  document.getElementById('dl-label').textContent = `Download ${data.clip_count} clip${data.clip_count !== 1 ? 's' : ''} (.zip)`;
+  dlRect.classList.add('visible');
+
+  document.getElementById('share-url-input').value = shareUrl;
+  shareRow.classList.add('visible');
+}
+
+function makeFakeClips(n) {
+  // Fallback if server doesn't return clip detail — generate proportional placeholders
+  const clips = [];
+  let remaining = 100;
+  for (let i = 0; i < n; i++) {
+    const isLast = i === n - 1;
+    const pct = isLast ? remaining : Math.max(5, Math.floor(Math.random() * (remaining - (n - i - 1) * 5)));
+    remaining -= pct;
+    clips.push({ index: i, pct, thumb: null, label: `Clip ${i+1}` });
+  }
+  return clips;
+}
+
+function buildClipSegments(clips, container) {
+  container.innerHTML = '';
+  clips.forEach((clip, i) => {
+    const color = palette[i % palette.length];
+    const seg = document.createElement('div');
+    seg.className = 'clip-seg';
+    seg.dataset.index = i;
+    seg.style.flex = clip.pct;
+    seg.style.background = color;
+    if (clip.pct >= 8) {
+      const label = document.createElement('span');
+      label.className = 'clip-pct';
+      label.textContent = Math.round(clip.pct) + '%';
+      seg.appendChild(label);
+    }
+    container.appendChild(seg);
+  });
+}
+
+function buildThumbnails(clips) {
+  const above = document.getElementById('thumbs-above');
+  const below = document.getElementById('thumbs-below');
+  above.innerHTML = ''; below.innerHTML = '';
+
+  // Position thumbnails at the center of each segment
+  let cumPct = 0;
+  clips.forEach((clip, i) => {
+    const centerPct = cumPct + clip.pct / 2;
+    cumPct += clip.pct;
+    const color = palette[i % palette.length];
+    const side = i % 2 === 0 ? above : below;
+
+    const item = document.createElement('div');
+    item.className = 'thumb-item';
+    item.style.left = centerPct + '%';
+
+    const img = document.createElement('div');
+    img.className = 'thumb-img placeholder';
+    img.style.borderColor = color;
+    img.style.background = color + '22';
+
+    const line = document.createElement('div');
+    line.className = 'thumb-line';
+    line.style.background = color;
+
+    const lbl = document.createElement('div');
+    lbl.className = 'thumb-label';
+    lbl.textContent = clip.label || `Clip ${i+1}`;
+    lbl.style.color = color;
+
+    if (clip.thumb) {
+      const actualImg = document.createElement('img');
+      actualImg.className = 'thumb-img';
+      actualImg.src = clip.thumb;
+      actualImg.style.borderColor = color;
+      item.appendChild(actualImg);
+    } else {
+      item.appendChild(img);
+    }
+    item.appendChild(line);
+    item.appendChild(lbl);
+    side.appendChild(item);
+  });
+}
+
+function showError(msg) {
+  const barFill  = document.getElementById('bar-fill');
+  const barLabel = document.getElementById('bar-label');
+  const errRect  = document.getElementById('error-rect');
+  barFill.style.width = '0%';
+  barLabel.textContent = 'Error';
+  errRect.textContent = '✕ ' + (msg || 'Something went wrong.');
+  errRect.style.display = 'flex';
+}
+
+// ══════════════════════════════════════════
+// PALETTE DOT
+// ══════════════════════════════════════════
+let paletteDotState = 0; // 0=idle, 1=randomized, 2=hex-input
+
+function paletteDotClick() {
+  if (paletteDotState === 0 || paletteDotState === 1) {
+    // First or repeat click: randomize
+    randomPalette();
+    paletteDotState = 1;
+    // Second click opens hex
+    clearTimeout(window._dotClickTimer);
+    window._dotClickTimer = setTimeout(() => {
+      // Reset to allow single-click randomize again next time
+    }, 400);
+  }
+}
+
+// Override: second click (dblclick) opens hex input
+document.addEventListener('DOMContentLoaded', () => {
+  const dot = document.getElementById('palette-dot');
+  if (dot) {
+    dot.addEventListener('dblclick', e => {
+      e.preventDefault();
+      openPaletteHex();
+    });
+  }
+  const hexField = document.getElementById('palette-hex-field');
+  if (hexField) {
+    hexField.addEventListener('keydown', e => {
+      if (e.key === 'Enter') applyHexInput();
+      if (e.key === 'Escape') closePaletteHex();
+    });
+  }
+});
+
+function openPaletteHex() {
+  document.getElementById('palette-hex-wrap').classList.add('visible');
+  document.getElementById('palette-dot').style.display = 'none';
+  document.getElementById('palette-hex-field').focus();
+  paletteDotState = 2;
+}
+
+function closePaletteHex() {
+  document.getElementById('palette-hex-wrap').classList.remove('visible');
+  document.getElementById('palette-dot').style.display = '';
+  paletteDotState = 1;
+}
+
+function applyHexInput() {
+  const val = document.getElementById('palette-hex-field').value.trim();
+  const hex = val.startsWith('#') ? val : '#' + val;
+  if (/^#[0-9a-fA-F]{6}$/.test(hex)) {
+    applyPaletteFromBase(hex);
+    closePaletteHex();
+  } else {
+    document.getElementById('palette-hex-field').style.outline = '2px solid #e63946';
+    setTimeout(() => document.getElementById('palette-hex-field').style.outline = '', 800);
+  }
+}
+
+function applyPaletteFromBase(baseHex) {
+  // Build a 6-color palette from a base hue
+  const h = hexToHsl(baseHex)[0];
+  palette = [0, 30, 60, 150, 210, 270].map(offset => hslToHex((h + offset) % 360, 80, 55));
+  recolorClips();
+  // Animate the dot to the base color
+  const dot = document.getElementById('palette-dot');
+  dot.style.setProperty('--palette-dot-color', baseHex);
+  dot.classList.add('randomized');
+  dot.style.background = baseHex;
+}
+
+function hexToHsl(hex) {
+  let r = parseInt(hex.slice(1,3),16)/255;
+  let g = parseInt(hex.slice(3,5),16)/255;
+  let b = parseInt(hex.slice(5,7),16)/255;
+  const max = Math.max(r,g,b), min = Math.min(r,g,b);
+  let h, s, l = (max+min)/2;
+  if (max===min) { h=s=0; }
+  else {
+    const d=max-min; s=l>0.5?d/(2-max-min):d/(max+min);
+    switch(max){ case r: h=((g-b)/d+(g<b?6:0))/6; break; case g: h=((b-r)/d+2)/6; break; default: h=((r-g)/d+4)/6; }
+  }
+  return [Math.round(h*360), Math.round(s*100), Math.round(l*100)];
+}
+
+async function randomPalette() {
+  const hue = Math.floor(Math.random() * 360);
+  const baseHex = hslToHex(hue, 80, 55);
+  applyPaletteFromBase(baseHex);
+}
+
+function recolorClips() {
+  document.querySelectorAll('.clip-seg').forEach((seg, i) => {
+    seg.style.background = palette[i % palette.length];
+  });
+  // Recolor thumbnail borders and lines
+  document.querySelectorAll('.thumb-img, .thumb-img.placeholder').forEach((el, i) => {
+    const color = palette[i % palette.length];
+    el.style.borderColor = color;
+    if (el.classList.contains('placeholder')) el.style.background = color + '22';
+  });
+  document.querySelectorAll('.thumb-line').forEach((el, i) => {
+    el.style.background = palette[i % palette.length];
+  });
+  document.querySelectorAll('.thumb-label').forEach((el, i) => {
+    el.style.color = palette[i % palette.length];
+  });
+}
+
+function hslToHex(h, s, l) {
+  s /= 100; l /= 100;
+  const a = s * Math.min(l, 1 - l);
+  const f = n => {
+    const k = (n + h / 30) % 12;
+    const color = l - a * Math.max(Math.min(k - 3, 9 - k, 1), -1);
+    return Math.round(255 * color).toString(16).padStart(2, '0');
+  };
+  return `#${f(0)}${f(8)}${f(4)}`;
+}
+
+// ══════════════════════════════════════════
+// COPY + JOBS
+// ══════════════════════════════════════════
+function copyLink() {
+  const url = document.getElementById('share-url-input').value;
+  navigator.clipboard.writeText(url).then(() => {
+    const btn = document.querySelector('.copy-btn-new');
+    btn.textContent = 'Copied';
+    setTimeout(() => btn.textContent = 'Copy link', 2000);
+  });
+}
+
+async function loadJobs() {
+  if (!token) return;
+  try {
+    const res  = await fetch('/api/jobs', { headers: { 'Authorization': 'Bearer ' + token } });
+    const jobs = await res.json();
+    const list = document.getElementById('jobs-list');
+    const wrap = document.getElementById('jobs-wrap');
+    if (!jobs.length) { wrap.style.display = 'none'; return; }
+    wrap.style.display = 'block';
+    list.innerHTML = jobs.map(j => `
+      <div class="job-row">
+        <span class="job-name" title="${j.filename}">${j.filename}</span>
+        ${j.status === 'done' ? `<span class="job-clips">${j.clip_count} clips</span>` : ''}
+        ${j.status === 'error' ? `<span class="badge-err">error</span>` : ''}
+        ${j.download_token ? `<a class="job-dl-link" href="/download/${j.download_token}">↓ zip</a>` : ''}
+      </div>
+    `).join('');
+  } catch {}
+}
+</script>
+</body>
+</html>

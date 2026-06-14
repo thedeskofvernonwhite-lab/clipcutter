@@ -1,0 +1,24 @@
+services:
+  - type: web
+    name: clipcutter
+    runtime: python
+    buildCommand: |
+      apt-get update && apt-get install -y ffmpeg
+      pip install -r requirements.txt
+    startCommand: gunicorn app:app --workers 2 --timeout 300 --bind 0.0.0.0:$PORT
+    envVars:
+      - key: SECRET_KEY
+        generateValue: true
+      - key: DATABASE_URL
+        fromDatabase:
+          name: clipcutter-db
+          property: connectionString
+    disk:
+      name: storage
+      mountPath: /opt/render/project/src
+      sizeGB: 10
+
+databases:
+  - name: clipcutter-db
+    databaseName: clipcutter
+    user: clipcutter
